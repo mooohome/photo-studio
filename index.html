@@ -86,7 +86,7 @@ select{font-size:15px;padding:8px;border-radius:10px;background:rgba(255,255,255
 select option{color:#000}
 </style></head><body>
 <div id="app">
-  <div id="bar"><button id="photo" style="display:none">+ Photo</button><button id="undo" style="display:none" disabled>Undo</button><button id="redo" style="display:none" disabled>Redo</button><span class="sp" id="ttl">Photo Studio</span><button id="save" style="display:none">Save</button><button id="outbtn" style="visibility:hidden">Sign out</button></div>
+  <div id="bar"><button id="newp" style="display:none">New</button><button id="photo" style="display:none">+ Photo</button><button id="undo" style="display:none" disabled>Undo</button><button id="redo" style="display:none" disabled>Redo</button><span class="sp" id="ttl">Photo Studio</span><button id="save" style="display:none">Save</button><button id="outbtn" style="visibility:hidden">Sign out</button></div>
   <div id="center">
     <div class="big">Photo Studio</div>
     <div class="sub">Private app. Sign in to continue.</div>
@@ -867,6 +867,11 @@ $('#save').addEventListener('click', openExport); $('#mclose').addEventListener(
 $('#fmt').addEventListener('change', function(){ if($('#modal').style.display==='flex') openExport(); });
 var pf = $('#pickfile'); pf.addEventListener('change', function(){ addPhotoFiles(pf.files); pf.value = ''; });
 $('#photo').addEventListener('click', function(){ pf.click(); });
+$('#newp').addEventListener('click', function(){
+  if(S.objs.length && !confirm('Start a new project? The current one is cleared (Undo brings it back).')) return;
+  S.W = 1080; S.H = 1080; S.bg = '#ffffff'; S.transparent = false; S.objs = []; S.sel = null; cropMode = false; drawMode = false; eraseOn = false;
+  commit(); sizeCanvas(); buildSheet(); render(); updUR();
+});
 $('#hintbtn').addEventListener('click', function(){ pf.click(); });
 window.addEventListener('resize', function(){ fit(); render(); });
 window.addEventListener('orientationchange', function(){ setTimeout(function(){ fit(); render(); }, 250); });
@@ -897,7 +902,7 @@ function show(ok){
   var inEd = !!ok;
   centerEl.style.display = inEd ? 'none' : 'flex';
   document.getElementById('main').style.display = inEd ? 'flex' : 'none';
-  ['photo','undo','redo','save'].forEach(function(i){ document.getElementById(i).style.display = inEd ? '' : 'none'; });
+  ['newp','photo','undo','redo','save'].forEach(function(i){ document.getElementById(i).style.display = inEd ? '' : 'none'; });
   document.getElementById('ttl').style.display = inEd ? 'none' : '';
   document.getElementById('outbtn').style.visibility = auth.currentUser ? 'visible' : 'hidden';
   document.getElementById('outbtn').style.display = inEd ? 'none' : '';
