@@ -129,22 +129,34 @@ var AR = [
 var ECAT = {S:'Sans',F:'Serif',D:'Display',H:'Handwriting',M:'Mono'};
 var ENL = (window.EN_FONTS||'').split('|').filter(Boolean).map(function(x){ var p = x.split('~'); return {n:p[0], t:ECAT[p[1]]||'', isl:0, c:'en', k:p[1]||''}; });
 var FONTS = AR.concat(ENL);
+var CAIRO_WEIGHTS = [[400,'Regular'],[700,'Bold'],[800,'ExtraBold'],[900,'Black']];
+function hasCairoWeights(name){ return name.toLowerCase()==='cairo'; }
+function textWeight(o){
+  if(hasCairoWeights(o.font) && CAIRO_WEIGHTS.some(function(w){ return w[0]===o.weight; })) return o.weight;
+  return o.bold ? 700 : 400;
+}
+function changeTextFont(o, name){
+  if(!hasCairoWeights(name) || !hasCairoWeights(o.font)) delete o.weight;
+  o.font = name;
+}
 var fontCss = {}, fontReady = {};
 function loadFontCss(name){
   if(fontCss[name]) return fontCss[name];
   fontCss[name] = new Promise(function(res){
     var l = document.createElement('link'); l.rel = 'stylesheet';
-    l.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(name).replace(/%20/g,'+') + '&display=swap';
+    l.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(name).replace(/%20/g,'+') + (hasCairoWeights(name) ? ':wght@400;700;800;900' : '') + '&display=swap';
     l.onload = function(){ res(true); }; l.onerror = function(){ res(false); };
     document.head.appendChild(l);
   });
   return fontCss[name];
 }
-function ensureFont(name, sample){
+function ensureFont(o){
+  var name = o.font, sample = o.text;
   if(!name) return Promise.resolve();
+  var spec = textWeight(o)+' 40px "'+name+'"';
   return loadFontCss(name).then(function(ok){
     if(!ok && !customFonts[name]) return;
-    return Promise.all([document.fonts.load('40px "'+name+'"', 'Abc'), document.fonts.load('40px "'+name+'"', (sample||'') + ' \u0623\u0628\u062c\u062f')]);
+    return Promise.all([document.fonts.load(spec, 'Abc'), document.fonts.load(spec, (sample||'') + ' \u0623\u0628\u062c\u062f')]);
   }).then(function(){ requestRender(); }, function(){ requestRender(); });
 }
 var customFonts = {};
@@ -242,7 +254,7 @@ function shapePath(c,kind,w,h,r){
   else if(kind==='cloud'){ c.moveTo(-hw*.7,hh*.6); c.arc(-hw*.5,hh*.15,hh*.45,Math.PI*.5,Math.PI*1.5); c.arc(-hw*.1,-hh*.35,hh*.5,Math.PI,Math.PI*1.9); c.arc(hw*.45,-hh*.1,hh*.5,Math.PI*1.3,Math.PI*.4); c.arc(hw*.5,hh*.2,hh*.4,-Math.PI*.3,Math.PI*.5); c.closePath(); }
 }
 function isRTL(s){ var m = s.match(/[A-Za-z\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/); return !!m && /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/.test(m[0]); }
-function fontStr(o){ return (o.italic?'italic ':'') + (o.bold?'bold ':'') + o.size + 'px "' + o.font + '", "Noto Sans Arabic", "Geeza Pro", sans-serif'; }
+function fontStr(o){ return (o.italic?'italic ':'') + textWeight(o) + ' ' + o.size + 'px "' + o.font + '", "Noto Sans Arabic", "Geeza Pro", sans-serif'; }
 function measureText(o){
   mc.font = fontStr(o); var lines = String(o.text).split('\n'), mw = 0;
   lines.forEach(function(l){ mw = Math.max(mw, mc.measureText(l||' ').width); });
@@ -250,7 +262,8 @@ function measureText(o){
 }
 function drawText(c,o){
   measureText(o);
-  if(!document.fonts.check('40px "'+o.font+'"', 'Abc') && !fontReady[o.font]){ fontReady[o.font] = 1; ensureFont(o.font, o.text); }
+  var fontKey = o.font+':'+textWeight(o);
+  if(!fontReady[fontKey]){ fontReady[fontKey] = 1; ensureFont(o); }
   if(o.bgOn){ c.save(); c.globalAlpha *= o.bgAlpha; c.fillStyle = o.bgColor; c.beginPath(); rr(c,-o.w/2,-o.h/2,o.w,o.h,o.size*.25); c.fill(); c.restore(); }
   c.font = fontStr(o); c.textBaseline = 'middle'; c.lineJoin = 'round';
   var lh = o.size*o.lh;
@@ -447,7 +460,7 @@ function loadProject(){
       var ids = Object.keys(d.assets||{}); var st = JSON.parse(d.state);
       Promise.all(ids.map(function(k){ return decode(d.assets[k]).then(function(a){ assets[k] = a; }); })).then(function(){
         S.W = st.W; S.H = st.H; S.bg = st.bg; S.transparent = st.transparent; S.objs = st.objs.filter(function(o){ return o.type!=='image' || assets[o.aid]; }); S.sel = null;
-        S.objs.forEach(function(o){ if(o.type==='text') ensureFont(o.font,o.text); });
+        S.objs.forEach(function(o){ if(o.type==='text') ensureFont(o); });
         res(true);
       }, function(){ res(false); });
     };
@@ -470,7 +483,7 @@ function addPhotoFiles(files){
 function addText(){
   var arabic = false;
   var o = addObj({type:'text', text:'Your text \u0646\u0635\u0643', font:'Cairo', size:Math.round(Math.min(S.W,S.H)*.09), color:'#ffffff', bold:false, italic:false, align:'center', outline:0, outColor:'#000000', shadow:0, bgOn:false, bgColor:'#000000', bgAlpha:.5, pad:Math.round(Math.min(S.W,S.H)*.015), lh:1.25, x:S.W/2, y:S.H/2, w:100, h:100, rot:0, opacity:1, flip:false});
-  ensureFont(o.font, o.text);
+  ensureFont(o);
 }
 function addShape(kind){
   var m = Math.min(S.W,S.H), line = kind==='line'||kind==='arrow';
@@ -632,7 +645,7 @@ function head(t){ return el('div',{cls:'sec', text:t}); }
 function setStatus(t){ $('#status').textContent = t; }
 
 var fontFilter = {cat:'all', q:''};
-function fontPicker(o){
+function fontPicker(o, refreshWeight){
   var box = el('div',{cls:'fp'}), q = el('input',{type:'search', placeholder:'Search fonts', cls:'txt'});
   var chips = el('div',{cls:'brow'}), list = el('div',{cls:'fl'}), obs = null;
   var cats = [['all','All'],['ar','Arabic'],['isl','Islamic / Calligraphy'],['en','English'],['en:S','Sans'],['en:F','Serif'],['en:H','Handwriting'],['en:D','Display'],['en:M','Mono'],['mine','Mine']];
@@ -648,7 +661,7 @@ function fontPicker(o){
     items.forEach(function(f){
       var sample = f.c==='ar' ? '\u0623\u0628\u062c\u062f \u0628\u0633\u0645 \u0627\u0644\u0644\u0647' : f.c==='my' ? 'Abc \u0623\u0628\u062c' : 'Abc Hello';
       var it = el('button',{cls:'fi'+(o.font===f.n?' on':''), type:'button', 'data-n':f.n}, [el('span',{cls:'fs', text:sample, style:'font-family:"'+f.n+'",sans-serif'}), el('span',{cls:'fn', text:f.n + (f.t?' \u00b7 '+f.t:'')})]);
-      it.addEventListener('click', function(){ o.font = f.n; [].forEach.call(list.children,function(c){ c.classList.remove('on'); }); it.classList.add('on'); ensureFont(f.n, o.text).then(function(){ render(); commit(); }); render(); });
+      it.addEventListener('click', function(){ changeTextFont(o,f.n); refreshWeight(); [].forEach.call(list.children,function(c){ c.classList.remove('on'); }); it.classList.add('on'); ensureFont(o); render(); commit(); });
       list.appendChild(it); if(obs) obs.observe(it); else loadFontCss(f.n);
     });
   }
@@ -657,12 +670,12 @@ function fontPicker(o){
   var any = el('input',{type:'text', placeholder:'Any Google Fonts name, e.g. Tajawal', cls:'txt'}), st = el('div',{cls:'hintline'});
   var useB = btn('Use font', function(){
     var n = any.value.trim(); if(!n) return; st.textContent = 'Loading...';
-    loadFontCss(n).then(function(ok){ if(!ok){ st.textContent = 'Not found on Google Fonts. Check the spelling.'; return; } o.font = n; st.textContent = 'Loaded ' + n; return ensureFont(n,o.text).then(function(){ render(); commit(); }); });
+    loadFontCss(n).then(function(ok){ if(!ok){ st.textContent = 'Not found on Google Fonts. Check the spelling.'; return; } changeTextFont(o,n); refreshWeight(); st.textContent = 'Loaded ' + n; render(); commit(); return ensureFont(o); });
   });
   var up = el('input',{type:'file', accept:'.ttf,.otf,.woff,.woff2', style:'display:none'});
   up.addEventListener('change', function(){
     var f = up.files[0]; if(!f) return; var n = 'My ' + f.name.replace(/\.[^.]+$/,'').slice(0,24);
-    f.arrayBuffer().then(function(buf){ var ff = new FontFace(n, buf); return ff.load().then(function(){ document.fonts.add(ff); customFonts[n] = 1; o.font = n; fontFilter.cat = 'mine'; buildSheet(); render(); commit(); }); }, function(){}).catch(function(){ st.textContent = 'Could not read that font file.'; });
+    f.arrayBuffer().then(function(buf){ var ff = new FontFace(n, buf); return ff.load().then(function(){ document.fonts.add(ff); customFonts[n] = 1; changeTextFont(o,n); fontFilter.cat = 'mine'; buildSheet(); render(); commit(); }); }, function(){}).catch(function(){ st.textContent = 'Could not read that font file.'; });
   });
   box.appendChild(chips); box.appendChild(q); box.appendChild(list); fill();
   box.appendChild(el('div',{cls:'brow'},[any,useB])); box.appendChild(st);
@@ -782,14 +795,30 @@ function editImage(o){
 }
 function editText(o){
   var ta = el('textarea',{cls:'txt ta', rows:3, dir:'auto'}); ta.value = o.text;
-  ta.addEventListener('input', function(){ o.text = ta.value || ' '; ensureFont(o.font, o.text); render(); }); ta.addEventListener('change', function(){ commit(); });
+  ta.addEventListener('input', function(){ o.text = ta.value || ' '; ensureFont(o); render(); }); ta.addEventListener('change', function(){ commit(); });
   sheet.appendChild(ctl('Text (English or Arabic)', ta));
   sheet.appendChild(head('Font'));
-  sheet.appendChild(fontPicker(o));
+  var weightRow = el('div');
+  function refreshWeight(){
+    weightRow.replaceChildren();
+    if(!hasCairoWeights(o.font)){
+      weightRow.appendChild(rowBtns([toggle(o,'Bold','bold'),toggle(o,'Italic','italic')]));
+      return;
+    }
+    var sel = el('select',{id:'text-weight','aria-label':'Font weight'},CAIRO_WEIGHTS.map(function(w){ return el('option',{value:w[0],text:w[1]}); }));
+    sel.value = textWeight(o);
+    sel.addEventListener('change',function(){ o.weight = +sel.value; o.bold = o.weight>=700; ensureFont(o); render(); commit(); });
+    var control = ctl('Weight',sel);
+    control.querySelector('label').htmlFor = sel.id;
+    weightRow.appendChild(control);
+    weightRow.appendChild(rowBtns([toggle(o,'Italic','italic')]));
+  }
+  sheet.appendChild(fontPicker(o,refreshWeight));
+  refreshWeight();
   sheet.appendChild(head('Look'));
   sheet.appendChild(range(o,'Size','size',10,Math.max(400,S.H/2),1));
   sheet.appendChild(color(o,'Text color','color'));
-  sheet.appendChild(rowBtns([toggle(o,'Bold','bold'), toggle(o,'Italic','italic')]));
+  sheet.appendChild(weightRow);
   sheet.appendChild(seg(o,'Align','align',[['left','Left'],['center','Center'],['right','Right']]));
   sheet.appendChild(range(o,'Line spacing','lh',.8,2.5,.05));
   sheet.appendChild(range(o,'Outline','outline',0,Math.max(20,o.size/4),1)); sheet.appendChild(color(o,'Outline color','outColor'));
@@ -811,7 +840,7 @@ function editFrame(o){
 function editDraw(o){ sheet.appendChild(color(o,'Color','color')); sheet.appendChild(range(o,'Line width','lw',1,Math.max(40,o.lw*3),1)); }
 
 /* ---------- export ---------- */
-function ensureAllFonts(){ var ps = []; S.objs.forEach(function(o){ if(o.type==='text') ps.push(ensureFont(o.font,o.text)); }); return Promise.all(ps); }
+function ensureAllFonts(){ var ps = []; S.objs.forEach(function(o){ if(o.type==='text') ps.push(ensureFont(o)); }); return Promise.all(ps); }
 var lastBlob = null, lastName = '';
 function openExport(){
   var m = $('#modal'); m.style.display = 'flex'; var body = $('#mbody'); body.innerHTML = ''; body.appendChild(el('div',{cls:'hintline', text:'Preparing...'}));
